@@ -133,6 +133,51 @@ class TestAgentTracer:
         assert event.event_type == EventType.DECISION
         assert event.risk_score == 10.0
 
+    def test_readme_quick_start(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        tracer = AgentTracer(agent_id="my-research-agent", framework="langgraph")
+        tracer.start_session()
+        tracer.record_tool_call(tool="web_search", input_text="AI governance 2026")
+        decision = tracer.record_decision(action="summarise findings", policy_decision="allow")
+        tracer.record_tool_call(tool="write_file", input_text="output.md", risk_score=15.0)
+        path = tracer.end_session()
+
+        assert decision.policy_decision is PolicyDecision.ALLOW
+        assert tracer.verify(path) == (True, [])
+        report = generate_report(path)
+        assert report.decision_events == 1
+        assert report.tool_call_events == 2
+
+    @pytest.mark.parametrize(
+        ("field", "value", "expected"),
+        [
+            ("event_type", "policy_check", EventType.POLICY_CHECK),
+            ("policy_decision", "deny", PolicyDecision.DENY),
+            ("risk_tier", "high", RiskTier.HIGH),
+        ],
+    )
+    def test_record_accepts_enum_strings(self, tracer, field, value, expected):
+        tracer.start_session()
+        event = tracer.record(action="check", **{field: value})
+        path = tracer.end_session()
+
+        assert getattr(event, field) is expected
+        recorded = json.loads(path.read_text(encoding="utf-8").splitlines()[1])
+        assert recorded[field] == value
+        assert tracer.verify(path) == (True, [])
+
+    @pytest.mark.parametrize("field", ["event_type", "policy_decision", "risk_tier"])
+    def test_invalid_enum_string_does_not_append_event(self, tracer, field):
+        first = tracer.start_session()
+
+        with pytest.raises(ValueError):
+            tracer.record(**{field: "not-a-valid-enum"})
+
+        assert tracer.event_count == 1
+        next_event = tracer.record_decision(action="continue")
+        assert next_event.prev_hash == first.event_hash
+        assert tracer.verify(tracer.end_session()) == (True, [])
+
     def test_record_error(self, tracer):
         event = tracer.record_error(action="tool_failed")
         assert event.event_type == EventType.ERROR
@@ -177,6 +222,26 @@ class TestAgentTracer:
         valid, errors = tracer.verify(path)
         assert valid is True
         assert errors == []
+
+    def test_verify_str_path(self, tracer):
+        tracer.start_session()
+        tracer.record_decision(action="plan")
+        path = tracer.end_session()
+        assert tracer.verify(str(path)) == (True, [])
+        assert tracer.verify() == (True, [])
+
+        lines = path.read_text(encoding="utf-8").splitlines()
+        data = json.loads(lines[1])
+        data["action"] = "TAMPERED"
+        lines[1] = json.dumps(data)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        valid, errors = tracer.verify(str(path))
+        assert not valid
+        assert errors
+
+    def test_verify_missing_str_path(self, tracer, tmp_path):
+        path = str(tmp_path / "missing.jsonl")
+        assert tracer.verify(path) == (False, [f"Bundle not found: {path}"])
 
     def test_verify_tampered_bundle(self, tracer, tmp_path):
         tracer.start_session()
@@ -255,6 +320,14 @@ class TestComplianceReport:
     def test_generate_report_returns_report(self, bundle):
         report = generate_report(bundle)
         assert isinstance(report, ComplianceReport)
+
+    def test_generate_report_str_path(self, bundle):
+        report = generate_report(str(bundle))
+        assert report.bundle_path == str(bundle)
+        assert report.agent_id == "report-agent"
+        assert report.decision_events == 1
+        assert report.tool_call_events == 1
+        assert report.chain_valid is True
 
     def test_report_event_counts(self, bundle):
         report = generate_report(bundle)
