@@ -156,7 +156,7 @@ class ComplianceReport:
 
 
 def generate_report(
-    bundle_path: pathlib.Path,
+    bundle_path: str | pathlib.Path,
     verify_chain: bool = True,
 ) -> ComplianceReport:
     """
@@ -169,6 +169,7 @@ def generate_report(
     Returns:
         ComplianceReport with full compliance mapping
     """
+    bundle_path = pathlib.Path(bundle_path)
     events: list[TraceEvent] = []
 
     with bundle_path.open("r", encoding="utf-8") as f:

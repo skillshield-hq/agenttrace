@@ -123,39 +123,39 @@ class AgentTracer:
 
     def record(
         self,
-        event_type: EventType = EventType.DECISION,
+        event_type: EventType | str = EventType.DECISION,
         action: str = "",
         tool_name: str = "",
         model: str = "",
         input_text: str = "",
         output_text: str = "",
         context_text: str = "",
-        policy_decision: PolicyDecision = PolicyDecision.ALLOW,
+        policy_decision: PolicyDecision | str = PolicyDecision.ALLOW,
         policy_rules: list[str] | None = None,
         risk_score: float = 0.0,
-        risk_tier: RiskTier = RiskTier.MINIMAL,
+        risk_tier: RiskTier | str = RiskTier.MINIMAL,
         human_oversight_required: bool = False,
         duration_ms: float = 0.0,
         metadata: dict[str, Any] | None = None,
     ) -> TraceEvent:
-        """Record a single audit event."""
+        """Record a single audit event, accepting enum members or their string values."""
         event = TraceEvent(
             session_id=self.session_id,
             agent_id=self.agent_id,
             framework=self.framework,
             timestamp_utc=time.time(),
             duration_ms=duration_ms,
-            event_type=event_type,
+            event_type=EventType(event_type),
             action=action,
             tool_name=tool_name,
             model=model,
             input_hash=_hash_text(input_text) if input_text else "",
             output_hash=_hash_text(output_text) if output_text else "",
             context_hash=_hash_text(context_text) if context_text else "",
-            policy_decision=policy_decision,
+            policy_decision=PolicyDecision(policy_decision),
             policy_rules_applied=policy_rules or [],
             risk_score=risk_score,
-            risk_tier=risk_tier,
+            risk_tier=RiskTier(risk_tier),
             human_oversight_required=human_oversight_required,
             prev_hash=self._prev_hash,
             metadata=metadata or {},
@@ -191,7 +191,7 @@ class AgentTracer:
     def record_decision(
         self,
         action: str,
-        policy_decision: PolicyDecision = PolicyDecision.ALLOW,
+        policy_decision: PolicyDecision | str = PolicyDecision.ALLOW,
         risk_score: float = 0.0,
         **kwargs: Any,
     ) -> TraceEvent:
@@ -225,14 +225,14 @@ class AgentTracer:
         self._bundle_path = path
         return path
 
-    def verify(self, path: pathlib.Path | None = None) -> tuple[bool, list[str]]:
+    def verify(self, path: str | pathlib.Path | None = None) -> tuple[bool, list[str]]:
         """
         Verify the hash chain integrity of a JSONL bundle.
 
         Returns:
             (is_valid, list_of_errors)
         """
-        target = path or self._bundle_path
+        target = pathlib.Path(path) if path is not None else self._bundle_path
         if target is None:
             return False, ["No bundle path — call flush() first"]
 
